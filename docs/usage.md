@@ -76,6 +76,14 @@ python tools/replay.py --all
 
 The viewer reads repository-relative NPZ paths from `robots/g1_23dof/verification/legacy_recheck/training_paths.txt`. Place the matching BVHs in `motions/source/bones_seed/` and NPZs in `motions/g1_23dof/bones_seed/`. Playback advances automatically and ends after the last clip. Press N for the next clip, P to pause or resume, and R to restart the current clip. Use `--speed 2` for double speed.
 
+Play four synchronized BVH and G1 pairs simultaneously in one 2×2 window:
+
+```bash
+python tools/replay.py --all --parallel 4
+```
+
+Each tile shows the motion filename, with the source BVH on the left and its G1 on the right. Both use the same frame index. A horizontal display offset keeps them side by side while preserving pose and height. All clips in a group start together at their recorded speed. Shorter clips loop in their tiles, with the BVH and G1 restarting together. The next group starts when the longest clip finishes once. A partial final group plays once. P pauses the group, R restarts it, N skips it, and Esc closes the grid.
+
 Optional `--report` on check.py writes a supplementary report to a new path; existing reports are never replaced. Source hashes, timing and robot configuration must match. Source-target extraction does not rerun IK. Playback uses FK, not physics stepping.
 
 Historical comparison outputs and reports remain preserved under `motions/g1_23dof/comparisons/` and `robots/g1_23dof/verification/comparisons/`. They are not production settings. New generation uses pure SOMA with the native configuration; no custom bone adaptation or temporal filter is enabled.

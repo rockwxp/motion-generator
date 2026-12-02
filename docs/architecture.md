@@ -75,7 +75,7 @@ SOMA's `smooth_joint_filter_weight` controls a near-limit penalty, not temporal 
 | retarget_dataset.py | Explicit selected-list driver; reuse, progress and audit |
 | check.py | One-pass metrics; optional source-target review of existing trajectories without IK |
 | compare_upper_body.py | Three authorized clips; isolated SOMA weight comparison using the shared pipeline |
-| replay.py | Original human and robot synchronized playback |
+| replay.py | Synchronized BVH and G1 playback, sequentially or in a grid |
 
 ## NPZ
 

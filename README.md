@@ -17,6 +17,8 @@ python tools/replay.py --all
 
 The viewer plays the human and robot side by side. Press **N** for the next motion, **P** to pause or resume, and **R** to restart the current motion.
 
+To play four synchronized pairs in a 2×2 grid (source BVH on the left, G1 on the right), run `python tools/replay.py --all --parallel 4`.
+
 - [Architecture and data format](docs/architecture.md)
 - [Setup, generation, audit and single-motion replay](docs/usage.md)
 

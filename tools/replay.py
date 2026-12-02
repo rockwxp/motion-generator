@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import re
 from pathlib import Path
 from queue import SimpleQueue
@@ -34,6 +35,10 @@ def load_trajectory(path, names):
         raise ValueError('Root quaternions must be normalized wxyz values.')
     return times - times[0], positions, rotations, joints
 
+
+def matching_bvh(path):
+    relative = path.resolve().relative_to(ROOT / 'motions/g1_23dof')
+    return ROOT / 'motions/source' / relative.with_suffix('.bvh')
 
 
 def load_source(path, trajectory, times, robot_positions):
@@ -103,7 +108,11 @@ def main():
     parser.add_argument('--source', type=Path, help='Original BVH for synchronized side-by-side replay.')
     parser.add_argument('--robot', type=Path, default=DEFAULT_ROBOT)
     parser.add_argument('--speed', type=float, default=1.0, help='Playback rate; 0.5 is half speed.')
+    parser.add_argument('--parallel', type=int, default=1, metavar='N',
+                        help='With --all, play N synchronized BVH and G1 pairs together in one window.')
     args = parser.parse_args()
+    if args.parallel < 1 or (args.parallel > 1 and not args.all):
+        parser.error('--parallel requires a positive count; multiple robots require --all')
     if not np.isfinite(args.speed) or args.speed <= 0:
         parser.error('--speed must be positive and finite')
     if args.all and args.source:
@@ -118,6 +127,9 @@ def main():
             parser.error('Training playlist is empty.')
     else:
         paths = [args.trajectory]
+    if args.parallel > 1:
+        play_grid(model, model.jnt_qposadr[joint_ids], names, paths, args.parallel, args.speed)
+        return
     keys = SimpleQueue()
     data = mujoco.MjData(model)
     addresses = model.jnt_qposadr[joint_ids]
@@ -129,14 +141,106 @@ def main():
                 break
             source_path = args.source
             if args.all:
-                relative = path.relative_to(ROOT / 'motions/g1_23dof')
-                source_path = ROOT / 'motions/source' / relative.with_suffix('.bvh')
+                source_path = matching_bvh(path)
             print(f'[{number}/{len(paths)}] {path.stem}', flush=True)
             play_clip(viewer, keys, model, data, addresses, names, path, source_path, args.speed, args.all)
 
     # The Linux passive viewer releases its OpenGL context on a background thread.
     for thread in viewer_threads:
         thread.join(timeout=5)
+
+
+def play_grid(model, addresses, names, paths, count, speed):
+    """Render one camera viewport per clip, sharing a clock and a MuJoCo model."""
+    import glfw
+
+    if not glfw.init():
+        raise RuntimeError('Cannot open the GLFW display.')
+    context = None
+    try:
+        window = glfw.create_window(1280, 800, 'G1 trajectory replay', None, None)
+        if not window:
+            raise RuntimeError('Cannot create the replay window.')
+        glfw.make_context_current(window)
+        glfw.swap_interval(1)
+        context = mujoco.MjrContext(model, mujoco.mjtFontScale.mjFONTSCALE_100)
+        scene = mujoco.MjvScene(model, maxgeom=model.ngeom + 2048)
+        options, camera = mujoco.MjvOption(), mujoco.MjvCamera()
+        camera.distance, camera.azimuth, camera.elevation = 4.5, 0, -12
+        data = mujoco.MjData(model)
+        keys = SimpleQueue()
+
+        def on_key(window, key, scancode, action, mods):
+            if action == glfw.PRESS:
+                if key == glfw.KEY_ESCAPE:
+                    glfw.set_window_should_close(window, True)
+                else:
+                    keys.put(key)
+
+        glfw.set_key_callback(window, on_key)
+        capacity = min(count, len(paths))
+        cols = math.ceil(math.sqrt(capacity))
+        rows = math.ceil(capacity / cols)
+        for start in range(0, len(paths), capacity):
+            group = paths[start:start + capacity]
+            clips = []
+            for path in group:
+                trajectory = load_trajectory(path, names)
+                times, positions, _, _ = trajectory
+                points, parents = load_source(matching_bvh(path), path, times, positions)
+                clips.append((*trajectory, points, parents))
+            print(f'[{start + 1}-{start + len(group)}/{len(paths)}] ' +
+                  ', '.join(path.name for path in group), flush=True)
+            periods = [t[-1] + (t[-1] - t[-2]) for t, *_ in clips]
+            duration = max(periods)
+            elapsed, previous, paused = 0.0, time.monotonic(), False
+            while not glfw.window_should_close(window):
+                now = time.monotonic()
+                if not paused:
+                    elapsed += (now - previous) * speed
+                previous = now
+                glfw.poll_events()
+                skip = False
+                while not keys.empty():
+                    key = keys.get()
+                    if key == glfw.KEY_P:
+                        paused = not paused
+                    elif key == glfw.KEY_R:
+                        elapsed = 0.0
+                    elif key == glfw.KEY_N:
+                        skip = True
+                if skip or glfw.window_should_close(window):
+                    break
+                width, height = glfw.get_framebuffer_size(window)
+                mujoco.mjr_rectangle(mujoco.MjrRect(0, 0, width, height), 0, 0, 0, 1)
+                for slot, (times, pos, quat, joints, points, parents) in enumerate(clips):
+                    clip_time = elapsed % periods[slot] if periods[slot] < duration else elapsed
+                    frame = min(times.searchsorted(clip_time, side='right') - 1, len(times) - 1)
+                    data.qpos[:3], data.qpos[3:7], data.qpos[addresses] = pos[frame], quat[frame], joints[frame]
+                    mujoco.mj_forward(model, data)
+                    # Keep the pair side by side even when their horizontal travel differs.
+                    human = points[frame].copy()
+                    human[:, :2] += pos[frame, :2] + [0, 1.5] - human[0, :2]
+                    camera.lookat[:] = (pos[frame] + human[0]) / 2
+                    col, row = slot % cols, rows - 1 - slot // cols
+                    x, y = width * col // cols, height * row // rows
+                    rect = mujoco.MjrRect(x, y, width * (col + 1) // cols - x, height * (row + 1) // rows - y)
+                    if rect.width and rect.height:
+                        mujoco.mjv_updateScene(model, data, options, None, camera,
+                                               mujoco.mjtCatBit.mjCAT_ALL, scene)
+                        draw_source(scene, human, parents, pos[frame])
+                        mujoco.mjr_render(rect, scene, context)
+                        mujoco.mjr_overlay(mujoco.mjtFont.mjFONT_NORMAL, mujoco.mjtGridPos.mjGRID_TOPLEFT,
+                                           rect, group[slot].name, '', context)
+                glfw.swap_buffers(window)
+                if elapsed >= duration:
+                    break
+            if glfw.window_should_close(window):
+                break
+    finally:
+        if context is not None:
+            context.free()
+        glfw.terminate()
 
 
 def play_clip(viewer, keys, model, data, addresses, names, path, source_path, speed, playlist_mode):

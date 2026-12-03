@@ -5,4 +5,6 @@ dependencies:
   - python=3.12
   - pip
   - pip:
+      - numpy==2.4.3
       - huggingface_hub==2.4.0
+      - httpx2==2.16.0

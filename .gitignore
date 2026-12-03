@@ -2,6 +2,3 @@
 /motions/
 __pycache__/
 *.py[cod]
-
-# Legacy local reports from the removed pipeline; pending cleanup.
-/robots/g1_23dof/verification/

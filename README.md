@@ -6,14 +6,17 @@ Data preparation for the Unitree G1 23DoF SuperMimic project:
 BONES-SEED BVH  →  NVIDIA SOMA Retargeter  →  G1 23DoF motion npz  →  23dof-supermimic (training)
 ```
 
-Current state: dataset download only. The SOMA robot configuration will be rebuilt with
-Robot Configurator, followed by retargeting of the full dataset.
+Current state: dataset download and the npz format definition. The SOMA robot configuration
+will be built with Robot Configurator, followed by retargeting of the full dataset.
 
 ## Layout
 
 ```text
+motion_generator/
+  bones_seed.py             Pinned BONES-SEED download, extraction and verification
+  motion_format.py          The motion npz format (single definition, format_version)
+tools/download_bones_seed.py  Command-line entry for the dataset
 robots/g1_23dof/model/      Official Unitree G1 23DoF MJCF, URDF and meshes (unchanged)
-tools/download_dataset.py   Download, verify and extract BONES-SEED
 tests/                      Offline unit tests
 motions/                    Local data, not tracked by Git
 ```
@@ -27,19 +30,25 @@ conda env create -f environment.yml
 conda activate motion-generator
 ```
 
-## Download BONES-SEED
+## BONES-SEED dataset
 
 The dataset is gated: accept the license on
-[Hugging Face](https://huggingface.co/datasets/bones-studio/seed), then log in.
+[Hugging Face](https://huggingface.co/datasets/bones-studio/seed), then log in and download.
 
 ```bash
 hf auth login
-python tools/download_dataset.py
+python tools/download_bones_seed.py
 ```
 
-The archive is about 45 GB; with the extracted BVHs it needs about 320 GB of disk. It is pinned to one dataset revision, checked
-with SHA-256, and safe to re-run: partial downloads resume and existing files are verified,
-never overwritten.
+The archive is about 45 GB; with the extracted BVHs it needs about 320 GB of disk. It is pinned
+to one dataset revision and checked with SHA-256. Re-running is safe: partial downloads resume,
+existing files are verified and never overwritten.
+
+Check an existing local copy without network access:
+
+```bash
+python tools/download_bones_seed.py --verify
+```
 
 Output in `motions/source/bones_seed/`:
 
@@ -51,6 +60,21 @@ Output in `motions/source/bones_seed/`:
 | `metadata/seed_metadata_v004.csv` | Official per-motion descriptions |
 | `LICENSE.md` | BONES-SEED license |
 | `soma_uniform.tar.gz` | Original archive |
+
+## Motion npz format
+
+Defined in `motion_generator/motion_format.py`; every file carries `format_version` (currently 1).
+Units are meters, radians and seconds; world frame is right-handed, X forward, Z up.
+
+| Field | Shape | Meaning |
+| --- | --- | --- |
+| `format_version` | () | Integer format version |
+| `timestamps` | (T,) | Seconds, strictly increasing |
+| `root_pos` | (T, 3) | Pelvis position |
+| `root_quat` | (T, 4) | Pelvis orientation, unit quaternion, w x y z |
+| `joint_pos` | (T, J) | Joint angles in `joint_names` order |
+| `joint_names` | (J,) | Actuated joint names |
+| `metadata_json` | () | JSON object: source, robot, software versions |
 
 ## Tests
 

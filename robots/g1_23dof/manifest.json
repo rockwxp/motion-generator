@@ -1,7 +1,9 @@
 {
-  "name": "g1_23dof",
-  "desc": {
-    "xml_path": "model/g1_23dof.xml"
-  },
-  "retarget_configs": {}
+    "name": "g1_23dof",
+    "desc": {
+        "xml_path": "model/g1_23dof.xml"
+    },
+    "retarget_configs": {
+        "soma": "configs/soma_to_g1_23dof_retargeter_config.json"
+    }
 }

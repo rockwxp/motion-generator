@@ -22,7 +22,9 @@ The downstream training repo is 23dof-supermimic. This is a production project t
 - Small steps: one kind of change at a time; verify outputs are unchanged, then make a separate git commit.
 
 ## Current stage
-Clean restart (2026-12-02): the old pipeline, configs and all generated data were removed; only the BONES-SEED download remains. SOMA configs for G1 23DoF are done (robots/g1_23dof/configs/, made with Robot Configurator, IK weights from the official G1 29DoF). Next: add retargeting that writes motion_format npz files.
+Clean restart (2026-12-02): the old pipeline, configs and all generated data were removed; only the BONES-SEED download remains. SOMA configs for G1 23DoF are done (robots/g1_23dof/configs/, made with Robot Configurator, IK weights from the official G1 29DoF).
+Retargeting done (2026-12-03): all 142,220 BONES-SEED motions → motions/retarget/g1_23dof/ (npz at 50 fps + index.jsonl, local only), 0 rejected, 0 failed. Penetration is not handled and fast joints are only recorded (max joint speed p99 32 rad/s, max 203 rad/s on hip yaw); filtering belongs to the training stage. tools/view_motion.py plays npz next to the source BVH (--grid up to 25 stays smooth).
+Next: review high-joint-speed motions in the viewer, then hand the data to 23dof-supermimic.
 
 ## Environment
 Ubuntu 24.04, RTX 5090 (32 GB), conda env `motion-generator`.

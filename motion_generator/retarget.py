@@ -91,6 +91,18 @@ def resample(root_pos, root_quat_wxyz, joint_pos, source_fps, output_fps):
     return times, lerp(np.asarray(root_pos, np.float64)), quat, lerp(np.asarray(joint_pos, np.float64))
 
 
+def sample(motion, time):
+    """One frame of a motion_format motion at `time` seconds (clamped): root_pos, root_quat wxyz, joint_pos."""
+    times = motion['timestamps']
+    t = float(np.clip(time, times[0], times[-1]))
+    i0 = min(int(np.searchsorted(times, t, side='right')) - 1, len(times) - 2) if len(times) > 1 else 0
+    i1 = min(i0 + 1, len(times) - 1)
+    a = (t - times[i0]) / (times[i1] - times[i0]) if i1 != i0 else 0.0
+    lerp = lambda v: v[i0] * (1.0 - a) + v[i1] * a  # noqa: E731
+    quat = slerp(motion['root_quat'][[i0]], motion['root_quat'][[i1]], [a])[0]
+    return lerp(motion['root_pos']), quat, lerp(motion['joint_pos'])
+
+
 def rejection_reasons(raw_root_quat, arrays):
     """Reasons to reject a motion; empty means accepted. Only invalid numbers are rejected."""
     reasons = []

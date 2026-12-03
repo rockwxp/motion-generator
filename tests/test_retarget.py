@@ -43,6 +43,17 @@ class ResampleTest(unittest.TestCase):
         np.testing.assert_allclose(quat, yaw_quat_wxyz(times), atol=1e-9)  # constant-rate yaw is exact
         np.testing.assert_allclose(jp[:, 0], np.sin(times), atol=1e-4)
 
+    def test_sample_interpolates_and_clamps(self):
+        times = np.arange(5) / 50
+        motion = {'timestamps': times, 'root_pos': np.stack([times, 0 * times, 0 * times + 0.8], axis=1),
+                  'root_quat': yaw_quat_wxyz(times), 'joint_pos': np.stack([2 * times], axis=1)}
+        pos, quat, joints = retarget.sample(motion, 0.03)
+        np.testing.assert_allclose(pos, [0.03, 0, 0.8], atol=1e-12)
+        np.testing.assert_allclose(quat, yaw_quat_wxyz(np.array([0.03]))[0], atol=1e-12)
+        np.testing.assert_allclose(joints, [0.06], atol=1e-12)
+        np.testing.assert_allclose(retarget.sample(motion, 9.0)[0], motion['root_pos'][-1])
+        np.testing.assert_allclose(retarget.sample(motion, -1.0)[2], motion['joint_pos'][0])
+
     def test_times_stay_inside_source(self):
         times = retarget.output_times(100, 120.0, 50.0)
         self.assertLess(times[-1], 99 / 120)

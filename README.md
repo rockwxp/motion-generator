@@ -18,6 +18,7 @@ motion_generator/
   retarget.py               Batched SOMA retargeting, resampling, validity checks, npz export
 tools/download_bones_seed.py  Command-line entry for the dataset
 tools/retarget_bones_seed.py  Command-line entry for retargeting
+tools/view_motion.py        Viewer: retargeted npz on the robot next to its source BVH
 tools/soma_tuning.py        Launcher for SOMA's Robot Configurator and interactive converter
 robots/g1_23dof/model/      Official Unitree G1 23DoF MJCF, URDF and meshes (unchanged)
 robots/g1_23dof/configs/    SOMA configs made with Robot Configurator
@@ -113,6 +114,17 @@ model or configs) is reported and left untouched.
 `metadata_json` in each npz records the source BVH path and SHA-256, the SHA-256 of every robot
 input file, the SOMA, Newton and Warp versions, the max joint speed, and selected fields of
 `seed_metadata_v004.csv`.
+
+### Viewing results
+
+```bash
+python tools/view_motion.py squat_001__A359 wave_R_001__A428   # by name
+python tools/view_motion.py --fastest 50                        # highest max joint speed first
+python tools/view_motion.py --names-file names.txt
+```
+
+Plays the npz on the robot and the source BVH as a human mesh in SOMA's Newton viewer, with
+Prev / Next, time slider, frame stepping, speed, and a jump to the max-joint-speed frame.
 
 ## Motion npz format
 

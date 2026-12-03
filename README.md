@@ -50,16 +50,16 @@ Check an existing local copy without network access:
 python tools/download_bones_seed.py --verify
 ```
 
-Output in `motions/source/bones_seed/`:
+Output in `motions/source/bones_seed/` (index paths are relative to this folder):
 
-| File | Content |
+| Path | Content |
 | --- | --- |
-| `<name>.bvh` | One motion per file (142,220 files) |
-| `<name>.source.json` | Provenance: dataset revision, archive member, SHA-256, license |
+| `bvh/<name>.bvh` | One motion per file (142,220 files) |
 | `dataset_index.jsonl` | One line per BVH: path, SHA-256, archive member |
+| `provenance.json` | Shared provenance: dataset revision, archive and license SHA-256 |
 | `metadata/seed_metadata_v004.csv` | Official per-motion descriptions |
+| `archive/soma_uniform.tar.gz` | Original archive |
 | `LICENSE.md` | BONES-SEED license |
-| `soma_uniform.tar.gz` | Original archive |
 
 ## Motion npz format
 

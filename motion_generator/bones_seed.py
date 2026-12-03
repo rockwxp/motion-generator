@@ -1,7 +1,14 @@
 """Download, extract and verify the pinned BONES-SEED SOMA Uniform BVH dataset.
 
-Every BVH is checked against the pinned archive and recorded in an index, so later
-stages can prove which source file a motion came from.
+Local layout (all paths in the index are relative to the dataset folder):
+
+    bones_seed/
+    ├── LICENSE.md
+    ├── provenance.json        shared provenance: dataset revision, archive and license hashes
+    ├── dataset_index.jsonl    one line per BVH: path, sha256, archive member
+    ├── metadata/seed_metadata_v004.csv
+    ├── archive/soma_uniform.tar.gz
+    └── bvh/                   only the .bvh files
 """
 import csv
 import hashlib
@@ -21,7 +28,11 @@ ARCHIVE_SIZE = 45_188_088_297
 LICENSE_NAME = 'LICENSE.md'
 LICENSE_SHA256 = 'eb9b70b084e0a5dcda8465a4be2ba2f5b81e3c3800305c727777a3176defbc5f'
 METADATA_NAME = 'metadata/seed_metadata_v004.csv'
+
+ARCHIVE_DIR = 'archive'
+BVH_DIR = 'bvh'
 INDEX_NAME = 'dataset_index.jsonl'
+PROVENANCE_NAME = 'provenance.json'
 DEFAULT_FOLDER = REPO_ROOT / 'motions/source/bones_seed'
 
 MAX_BVH_BYTES = 100_000_000
@@ -34,6 +45,20 @@ def sha256_file(path):
         for chunk in iter(lambda: stream.read(CHUNK_BYTES), b''):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def archive_path(folder):
+    return Path(folder) / ARCHIVE_DIR / ARCHIVE_NAME
+
+
+def provenance(archive_sha256=ARCHIVE_SHA256):
+    """Provenance shared by every BVH in the dataset."""
+    return {
+        'dataset': DATASET, 'revision': REVISION,
+        'archive': f'{ARCHIVE_DIR}/{ARCHIVE_NAME}', 'archive_sha256': archive_sha256,
+        'license': 'BONES-SEED Dataset License Agreement',
+        'license_file': LICENSE_NAME, 'license_sha256': LICENSE_SHA256,
+    }
 
 
 def read_members(metadata_csv):
@@ -57,11 +82,11 @@ def download_small_files(folder):
     license_path = fetch(LICENSE_NAME)
     if sha256_file(license_path) != LICENSE_SHA256:
         raise ValueError('License SHA-256 does not match the pinned revision.')
-    return license_path, fetch(METADATA_NAME)
+    return fetch(METADATA_NAME)
 
 
 def download_archive(folder):
-    """Download the archive with parallel HTTP range requests.
+    """Download the archive into archive/ with parallel HTTP range requests.
 
     Data is appended to `<archive>.partial` strictly in order, so an interrupted run
     resumes from the end of the partial file. The archive is published only after
@@ -70,9 +95,10 @@ def download_archive(folder):
     import httpx2
     from huggingface_hub import get_hf_file_metadata, hf_hub_url
 
-    archive = Path(folder) / ARCHIVE_NAME
+    archive = archive_path(folder)
     if archive.exists():
         return archive
+    archive.parent.mkdir(parents=True, exist_ok=True)
     url = hf_hub_url(DATASET, ARCHIVE_NAME, repo_type='dataset', revision=REVISION)
     remote = get_hf_file_metadata(url, token=True, timeout=30)
     if remote.etag != ARCHIVE_SHA256 or remote.size != ARCHIVE_SIZE:
@@ -122,30 +148,21 @@ def download_archive(folder):
     return archive
 
 
-def provenance(member, digest, license_path, root, archive_sha256):
-    return {
-        'dataset': DATASET, 'revision': REVISION, 'archive': ARCHIVE_NAME,
-        'archive_member': member, 'archive_sha256': archive_sha256, 'sha256': digest,
-        'license': 'BONES-SEED Dataset License Agreement',
-        'license_file': str(Path(license_path).relative_to(root)),
-        'license_sha256': LICENSE_SHA256,
-    }
-
-
 def write_atomic(path, data):
     temporary = path.with_name(path.name + '.tmp')
     temporary.write_bytes(data)
     temporary.replace(path)
 
 
-def extract(archive, folder, members, license_path, *, root=REPO_ROOT, archive_sha256=ARCHIVE_SHA256):
-    """Extract every expected BVH into `folder` and write the index.
+def extract(archive, folder, members, *, archive_sha256=ARCHIVE_SHA256):
+    """Extract every expected BVH into bvh/ and write the index and provenance.
 
-    Existing BVHs are hash-checked and never overwritten. Each BVH gets a
-    `.source.json` provenance sidecar. The index is published only after all
-    expected members were seen.
+    Existing BVHs are hash-checked and never overwritten. The index is published
+    only after all expected members were seen.
     """
     folder = Path(folder)
+    bvh_dir = folder / BVH_DIR
+    bvh_dir.mkdir(parents=True, exist_ok=True)
     index = folder / INDEX_NAME
     pending = index.with_name(INDEX_NAME + '.tmp')
     seen = set()
@@ -160,21 +177,13 @@ def extract(archive, folder, members, license_path, *, root=REPO_ROOT, archive_s
             if len(data) != member.size or not data.lstrip().startswith(b'HIERARCHY'):
                 raise ValueError(f'Invalid BVH: {name}')
             digest = hashlib.sha256(data).hexdigest()
-            path = folder / PurePosixPath(name).name
+            path = bvh_dir / PurePosixPath(name).name
             if path.exists():
                 if sha256_file(path) != digest:
                     raise FileExistsError(f'Existing file differs from the archive: {path}')
             else:
                 write_atomic(path, data)
-            sidecar = path.with_suffix('.source.json')
-            if sidecar.exists():
-                old = json.loads(sidecar.read_text())
-                if old.get('sha256') != digest or old.get('revision') != REVISION:
-                    raise ValueError(f'Conflicting provenance record: {sidecar}')
-            else:
-                record = provenance(name, digest, license_path, root, archive_sha256)
-                write_atomic(sidecar, (json.dumps(record, indent=2) + '\n').encode())
-            records.write(json.dumps({'source': str(path.relative_to(root)), 'sha256': digest,
+            records.write(json.dumps({'path': path.relative_to(folder).as_posix(), 'sha256': digest,
                                       'archive_member': name}) + '\n')
             seen.add(name)
             if len(seen) % 1000 == 0:
@@ -183,24 +192,28 @@ def extract(archive, folder, members, license_path, *, root=REPO_ROOT, archive_s
     if missing:
         pending.unlink()
         raise ValueError(f'Archive is missing {len(missing)} expected motions.')
+    write_atomic(folder / PROVENANCE_NAME, (json.dumps(provenance(archive_sha256), indent=2) + '\n').encode())
     pending.replace(index)
     return index
 
 
-def verify(folder, *, root=REPO_ROOT):
-    """Offline check: every indexed BVH exists and matches its recorded SHA-256.
+def verify(folder):
+    """Offline check: provenance matches the pinned revision, and every indexed BVH
+    exists under bvh/ with its recorded SHA-256.
 
     Returns the number of verified files; raises on the first problem.
     """
-    index = Path(folder) / INDEX_NAME
-    if not index.exists():
-        raise FileNotFoundError(f'No dataset index: {index}')
+    folder = Path(folder)
+    index = folder / INDEX_NAME
+    recorded = json.loads((folder / PROVENANCE_NAME).read_text())
+    if recorded['revision'] != REVISION or recorded['dataset'] != DATASET:
+        raise ValueError('Local dataset is not the pinned revision.')
     count = 0
     with index.open() as stream:
         for line in stream:
             record = json.loads(line)
-            path = Path(root) / record['source']
-            if not path.is_file():
+            path = folder / record['path']
+            if path.parent != folder / BVH_DIR or not path.is_file():
                 raise FileNotFoundError(f'Missing BVH: {path}')
             if sha256_file(path) != record['sha256']:
                 raise ValueError(f'SHA-256 mismatch: {path}')
@@ -214,15 +227,14 @@ def download(folder=DEFAULT_FOLDER):
     """Full pipeline: small files, archive, extraction. Safe to re-run."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    license_path, metadata_csv = download_small_files(folder)
-    members = read_members(metadata_csv)
+    members = read_members(download_small_files(folder))
     print(f'Metadata lists {len(members)} motions.', flush=True)
-    archive_existed = (folder / ARCHIVE_NAME).exists()
+    archive_existed = archive_path(folder).exists()
     archive = download_archive(folder)
     if archive_existed:
         print('Verifying existing archive SHA-256.', flush=True)
         if sha256_file(archive) != ARCHIVE_SHA256:
             raise ValueError('Existing archive SHA-256 mismatch.')
-    index = extract(archive, folder, members, license_path)
+    index = extract(archive, folder, members)
     print(f'COMPLETE: {len(members)} verified BVHs indexed in {index}', flush=True)
     return index

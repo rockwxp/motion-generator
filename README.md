@@ -6,8 +6,8 @@ Data preparation for the Unitree G1 23DoF SuperMimic project:
 BONES-SEED BVH  →  NVIDIA SOMA Retargeter  →  G1 23DoF motion npz  →  23dof-supermimic (training)
 ```
 
-Current state: dataset download and the npz format definition. The SOMA robot configuration
-will be built with Robot Configurator, followed by retargeting of the full dataset.
+Current state: dataset download, SOMA robot configuration for G1 23DoF, and batch retargeting to
+motion npz files.
 
 ## Layout
 
@@ -15,8 +15,13 @@ will be built with Robot Configurator, followed by retargeting of the full datas
 motion_generator/
   bones_seed.py             Pinned BONES-SEED download, extraction and verification
   motion_format.py          The motion npz format (single definition, format_version)
+  retarget.py               Batched SOMA retargeting, resampling, validity checks, npz export
 tools/download_bones_seed.py  Command-line entry for the dataset
+tools/retarget_bones_seed.py  Command-line entry for retargeting
+tools/soma_tuning.py        Launcher for SOMA's Robot Configurator and interactive converter
 robots/g1_23dof/model/      Official Unitree G1 23DoF MJCF, URDF and meshes (unchanged)
+robots/g1_23dof/configs/    SOMA configs made with Robot Configurator
+robots/g1_23dof/retarget.json  Source facing direction and output frame rate
 tests/                      Offline unit tests
 motions/                    Local data, not tracked by Git
 ```
@@ -75,6 +80,39 @@ python tools/soma_tuning.py converter      # retarget the tuning motions and ins
 ```
 
 The converter reads a small set of symlinked tuning BVHs from `motions/tuning/bvh/`.
+
+## Retargeting
+
+```bash
+python tools/retarget_bones_seed.py --names walk_ff_loop_180_R_001__A046   # selected motions
+python tools/retarget_bones_seed.py --limit 1000                            # first N of the index
+python tools/retarget_bones_seed.py                                         # whole dataset
+```
+
+Motions of similar length are solved together on the GPU (`--batch-size`, default 128) while CPU
+processes parse the next batch of BVH files (`--workers`, default 12). SOMA solves at the BVH rate
+(120 fps); the result is resampled to `output_fps` in `retarget.json` as in BeyondMimic's
+`csv_to_npz.py` (linear for positions and joint angles, slerp for the root quaternion). Joint names
+come from the robot model.
+
+Only invalid numbers are rejected: non-finite values or a non-unit root quaternion. Ground contact
+and fast joints are not filtered here; the max joint speed (with its joint and frame) is recorded
+so the training stage can filter by any threshold.
+
+Output in `motions/retarget/<robot>/`:
+
+| Path | Content |
+| --- | --- |
+| `npz/<name>.npz` | Accepted motions in the npz format below |
+| `index.jsonl` | One line per motion and run: `ok`, `rejected` or `failed`, reason and stats |
+
+Re-running continues where it stopped: valid npz files and motions rejected with the same inputs
+are skipped, and existing files are never overwritten. An npz made from other inputs (changed BVH,
+model or configs) is reported and left untouched.
+
+`metadata_json` in each npz records the source BVH path and SHA-256, the SHA-256 of every robot
+input file, the SOMA, Newton and Warp versions, the max joint speed, and selected fields of
+`seed_metadata_v004.csv`.
 
 ## Motion npz format
 

@@ -2,3 +2,4 @@
 /motions/
 __pycache__/
 *.py[cod]
+imgui.ini

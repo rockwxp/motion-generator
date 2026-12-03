@@ -121,10 +121,14 @@ input file, the SOMA, Newton and Warp versions, the max joint speed, and selecte
 python tools/view_motion.py squat_001__A359 wave_R_001__A428   # by name
 python tools/view_motion.py --fastest 50                        # highest max joint speed first
 python tools/view_motion.py --names-file names.txt
+python tools/view_motion.py --fastest 100 --grid 25           # 25 at once, Prev / Next by page
 ```
 
 Plays the npz on the robot and the source BVH as a human mesh in SOMA's Newton viewer, with
 Prev / Next, time slider, frame stepping, speed, and a jump to the max-joint-speed frame.
+With `--grid N`, N motions play together on one clock, each starting at the centre of its grid
+cell (`--spacing`, default 3 m). On an RTX 5090 the window stays at about 60 fps up to 25 motions
+with human meshes (36: about 48 fps).
 
 ## Motion npz format
 

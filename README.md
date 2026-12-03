@@ -61,6 +61,21 @@ Output in `motions/source/bones_seed/` (index paths are relative to this folder)
 | `archive/soma_uniform.tar.gz` | Original archive |
 | `LICENSE.md` | BONES-SEED license |
 
+## SOMA robot configuration
+
+`robots/g1_23dof/manifest.json` registers the robot with SOMA. The configs under
+`robots/g1_23dof/configs/` are made with SOMA's Robot Configurator and checked with its
+interactive converter. Both apps run from a source checkout of
+[NVIDIA/soma-retargeter](https://github.com/NVIDIA/soma-retargeter) at the installed commit
+(default `../soma-retargeter`, or set `SOMA_REPO`). Run them from a desktop terminal:
+
+```bash
+python tools/soma_tuning.py configurator   # zero pose, link mapping, smooth filter; Save Configs
+python tools/soma_tuning.py converter      # retarget the tuning motions and inspect them
+```
+
+The converter reads a small set of symlinked tuning BVHs from `motions/tuning/bvh/`.
+
 ## Motion npz format
 
 Defined in `motion_generator/motion_format.py`; every file carries `format_version` (currently 1).

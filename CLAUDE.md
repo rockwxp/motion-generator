@@ -22,7 +22,7 @@ The downstream training repo is 23dof-supermimic. This is a production project t
 - Small steps: one kind of change at a time; verify outputs are unchanged, then make a separate git commit.
 
 ## Current stage
-Clean restart (2026-12-02): the old pipeline, configs and all generated data were removed; only the BONES-SEED download remains. Next: build the SOMA config with Robot Configurator under robots/g1_23dof/retarget/, then add retargeting that writes motion_format npz files.
+Clean restart (2026-12-02): the old pipeline, configs and all generated data were removed; only the BONES-SEED download remains. SOMA configs for G1 23DoF are done (robots/g1_23dof/configs/, made with Robot Configurator, IK weights from the official G1 29DoF). Next: add retargeting that writes motion_format npz files.
 
 ## Environment
 Ubuntu 24.04, RTX 5090 (32 GB), conda env `motion-generator`.
